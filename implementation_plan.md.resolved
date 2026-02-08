@@ -1,0 +1,333 @@
+# CodeDuel – Real-Time Coding Interview Platform
+
+Building a production-grade distributed system for real-time collaborative coding interviews with secure code execution, test validation, and session management.
+
+## User Review Required
+
+> [!IMPORTANT]
+> **Technology Stack Decisions**
+> 
+> Please review and approve the proposed technology stack before implementation:
+> 
+> **Frontend:**
+> - React + TypeScript (type safety and rich ecosystem)
+> - Monaco Editor (VS Code's editor, excellent for code editing)
+> - Socket.io-client (real-time communication)
+> - Vite (fast build tool)
+> 
+> **Backend:**
+> - Node.js + Express + TypeScript
+> - Socket.io (WebSocket management)
+> - PostgreSQL (relational data: users, sessions, history)
+> - Redis (session state, pub/sub for scaling)
+> 
+> **Code Execution:**
+> - Docker containers (language-specific sandboxes)
+> - Resource limits (CPU, memory, timeout)
+> - Supported languages initially: JavaScript, Python, Java, C++
+> 
+> **Real-Time Collaboration:**
+> - Operational Transformation (OT) or Yjs (CRDT library)
+> - Cursor position broadcasting
+> - Presence awareness
+
+> [!WARNING]
+> **Security Considerations**
+> 
+> Code execution is inherently risky. The proposed approach:
+> - Isolated Docker containers per execution
+> - No network access from containers
+> - Resource limits enforced
+> - Execution timeout (max 10 seconds)
+> - Input/output size limits
+> 
+> **Alternative approach:** Use a third-party service like Judge0, Piston, or AWS Lambda for code execution. This reduces security burden but adds external dependency.
+> 
+> **Which approach do you prefer?**
+> 1. Self-hosted Docker-based execution (more control, higher responsibility)
+> 2. Third-party execution service (easier, less control)
+
+> [!IMPORTANT]
+> **Deployment Strategy**
+> 
+> For a distributed real-time system, we need:
+> - WebSocket sticky sessions OR Redis pub/sub for multi-instance scaling
+> - Database connection pooling
+> - CDN for static assets
+> 
+> **Planned approach:** Start with single-instance deployment, add Redis pub/sub for horizontal scaling later.
+> 
+> **Do you have a preferred deployment platform?** (e.g., AWS, GCP, Azure, DigitalOcean, Heroku)
+
+## Proposed Changes
+
+### Project Structure
+
+```
+codeduel/
+├── client/                 # React frontend
+│   ├── src/
+│   │   ├── components/    # Reusable UI components
+│   │   ├── pages/         # Page components
+│   │   ├── hooks/         # Custom React hooks
+│   │   ├── services/      # API and WebSocket services
+│   │   ├── types/         # TypeScript types
+│   │   └── utils/         # Utility functions
+│   ├── public/
+│   └── package.json
+├── server/                # Node.js backend
+│   ├── src/
+│   │   ├── routes/        # Express routes
+│   │   ├── controllers/   # Request handlers
+│   │   ├── services/      # Business logic
+│   │   ├── models/        # Database models
+│   │   ├── middleware/    # Auth, validation, etc.
+│   │   ├── websocket/     # Socket.io handlers
+│   │   ├── executor/      # Code execution service
+│   │   └── utils/         # Utility functions
+│   ├── prisma/            # Database schema
+│   └── package.json
+├── docker/                # Docker configurations
+│   └── executors/         # Language-specific containers
+└── README.md
+```
+
+---
+
+### Core Features - Phase 1 (MVP)
+
+#### Authentication System
+- User registration with email/password
+- Login with JWT tokens
+- Session-based authentication for WebSocket connections
+- User roles: Interviewer, Candidate
+
+#### Interview Session Management
+- Create interview session (generates unique session ID)
+- Join session with session ID
+- Session metadata: title, language, participants, created_at
+- Active session tracking
+
+#### Real-Time Code Editor
+- Monaco Editor integration
+- Operational Transformation for conflict-free collaboration
+- Live cursor positions and selections
+- Syntax highlighting for multiple languages
+
+#### Code Execution Engine
+- Execute code in isolated environment
+- Support for: JavaScript (Node.js), Python 3
+- Resource limits: 256MB RAM, 1 CPU core, 10s timeout
+- Return stdout, stderr, and execution time
+
+#### Test Case System
+- Define test cases with input/expected output
+- Run code against all test cases
+- Display pass/fail results with diff visualization
+- Store test results with session
+
+---
+
+### Database Schema
+
+#### [NEW] [schema.prisma](file:///c:/Users/ALG/Documents/pro/codeduel/server/prisma/schema.prisma)
+
+```prisma
+// User model
+model User {
+  id            String      @id @default(uuid())
+  email         String      @unique
+  passwordHash  String
+  name          String
+  role          Role        @default(CANDIDATE)
+  createdAt     DateTime    @default(now())
+  sessions      Session[]
+}
+
+enum Role {
+  INTERVIEWER
+  CANDIDATE
+}
+
+// Interview session
+model Session {
+  id            String      @id @default(uuid())
+  title         String
+  language      String
+  code          String      @default("")
+  creatorId     String
+  creator       User        @relation(fields: [creatorId], references: [id])
+  participants  String[]    // Array of user IDs
+  testCases     TestCase[]
+  executions    Execution[]
+  createdAt     DateTime    @default(now())
+  updatededAt   DateTime    @updatedAt
+  status        SessionStatus @default(ACTIVE)
+}
+
+enum SessionStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+// Test case
+model TestCase {
+  id            String      @id @default(uuid())
+  sessionId     String
+  session       Session     @relation(fields: [sessionId], references: [id])
+  input         String
+  expectedOutput String
+  description   String?
+  createdAt     DateTime    @default(now())
+}
+
+// Execution result
+model Execution {
+  id            String      @id @default(uuid())
+  sessionId     String
+  session       Session     @relation(fields: [sessionId], references: [id])
+  code          String
+  language      String
+  results       Json        // Store test results as JSON
+  stdout        String
+  stderr        String
+  executionTime Int         // milliseconds
+  status        ExecutionStatus
+  createdAt     DateTime    @default(now())
+}
+
+enum ExecutionStatus {
+  SUCCESS
+  FAILURE
+  TIMEOUT
+  ERROR
+}
+```
+
+---
+
+### Backend Components
+
+#### [NEW] [server.ts](file:///c:/Users/ALG/Documents/pro/codeduel/server/src/server.ts)
+Main server setup with Express and Socket.io integration
+
+#### [NEW] [auth.controller.ts](file:///c:/Users/ALG/Documents/pro/codeduel/server/src/controllers/auth.controller.ts)
+User registration, login, token refresh endpoints
+
+#### [NEW] [session.controller.ts](file:///c:/Users/ALG/Documents/pro/codeduel/server/src/controllers/session.controller.ts)
+CRUD operations for interview sessions
+
+#### [NEW] [websocket.handler.ts](file:///c:/Users/ALG/Documents/pro/codeduel/server/src/websocket/websocket.handler.ts)
+Socket.io event handlers for:
+- Session join/leave
+- Code changes (with OT)
+- Cursor position updates
+- Code execution requests
+
+#### [NEW] [executor.service.ts](file:///c:/Users/ALG/Documents/pro/codeduel/server/src/executor/executor.service.ts)
+Code execution service using Docker:
+- Spin up language-specific container
+- Execute code with input
+- Enforce resource limits
+- Capture output and errors
+- Cleanup container
+
+#### [NEW] [testcase.service.ts](file:///c:/Users/ALG/Documents/pro/codeduel/server/src/services/testcase.service.ts)
+Test case management and validation logic
+
+---
+
+### Frontend Components
+
+#### [NEW] [App.tsx](file:///c:/Users/ALG/Documents/pro/codeduel/client/src/App.tsx)
+Main routing and application structure
+
+#### [NEW] [LoginPage.tsx](file:///c:/Users/ALG/Documents/pro/codeduel/client/src/pages/LoginPage.tsx)
+Authentication interface with modern design
+
+#### [NEW] [DashboardPage.tsx](file:///c:/Users/ALG/Documents/pro/codeduel/client/src/pages/DashboardPage.tsx)
+User dashboard to create/join sessions
+
+#### [NEW] [SessionPage.tsx](file:///c:/Users/ALG/Documents/pro/codeduel/client/src/pages/SessionPage.tsx)
+Main interview interface with:
+- Monaco code editor
+- Test case panel
+- Execution results
+- Participant list
+
+#### [NEW] [CodeEditor.tsx](file:///c:/Users/ALG/Documents/pro/codeduel/client/src/components/CodeEditor.tsx)
+Monaco editor wrapper with real-time sync
+
+#### [NEW] [TestCasePanel.tsx](file:///c:/Users/ALG/Documents/pro/codeduel/client/src/components/TestCasePanel.tsx)
+UI for creating and managing test cases
+
+#### [NEW] [ExecutionResults.tsx](file:///c:/Users/ALG/Documents/pro/codeduel/client/src/components/ExecutionResults.tsx)
+Display test results with pass/fail indicators
+
+#### [NEW] [useWebSocket.ts](file:///c:/Users/ALG/Documents/pro/codeduel/client/src/hooks/useWebSocket.ts)
+Custom hook for WebSocket connection management
+
+---
+
+### Docker Configuration
+
+#### [NEW] [docker-compose.yml](file:///c:/Users/ALG/Documents/pro/codeduel/docker-compose.yml)
+Development environment with PostgreSQL and Redis
+
+#### [NEW] [Dockerfile.node](file:///c:/Users/ALG/Documents/pro/codeduel/docker/executors/Dockerfile.node)
+Secure Node.js execution container
+
+#### [NEW] [Dockerfile.python](file:///c:/Users/ALG/Documents/pro/codeduel/docker/executors/Dockerfile.python)
+Secure Python execution container
+
+## Verification Plan
+
+### Automated Tests
+
+**Backend:**
+```bash
+cd server
+npm run test
+```
+- Unit tests for authentication
+- Integration tests for session API
+- WebSocket event testing
+- Code executor tests with various inputs
+
+**Frontend:**
+```bash
+cd client
+npm run test
+```
+- Component rendering tests
+- WebSocket connection mocking
+- User interaction flows
+
+### Manual Verification
+
+**End-to-end flow:**
+1. Register two users (interviewer and candidate)
+2. Interviewer creates a new session
+3. Candidate joins using session ID
+4. Both users edit code simultaneously
+5. Add test cases through UI
+6. Run code and verify results appear for both users
+7. Check session history is stored
+
+**Security testing:**
+1. Attempt malicious code execution (infinite loop, file system access)
+2. Verify resource limits prevent abuse
+3. Test container isolation
+
+**Real-time sync testing:**
+1. Simultaneous editing from multiple clients
+2. Network disruption and reconnection
+3. Cursor position tracking accuracy
+
+### Browser Testing
+Use browser automation to verify:
+- Session creation flow
+- Real-time code synchronization
+- Test case execution and results
+- Responsive design across screen sizes

@@ -1,0 +1,45 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+
+model User {
+  id String @id @default(uuid())
+  email String @unique
+  passwordHash String
+  name String
+  role Role @default(CANDIDATE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdSessions Session[] @relation("SessionCreator")
+  @@map("users")
+}
+
+enum Role {
+  INTERVIEWER
+  CANDIDATE
+}
+
+model Session {
+  id String @id @default(uuid())
+  title String
+  description String?
+  language String @default("javascript")
+  status SessionStatus @default(WAITING)
+  shareLink String @unique
+  creatorId String
+  creator User @relation("SessionCreator", fields: [creatorId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@map("sessions")
+}
+
+enum SessionStatus {
+  WAITING
+  ACTIVE
+  ENDED
+}
