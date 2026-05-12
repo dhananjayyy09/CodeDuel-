@@ -1,6 +1,6 @@
 # CodeDuel - Real-Time Coding Interview Platform
 
-A production-grade web platform where interviewers and candidates collaborate in real-time coding sessions.
+A production-grade web platform where interviewers and candidates collaborate in real-time coding sessions. 
 
 ## Tech Stack
 
